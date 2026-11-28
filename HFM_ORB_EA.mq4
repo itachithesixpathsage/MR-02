@@ -175,6 +175,27 @@ bool InitializeSymbolInfo()
    return true;
   }
 
+//+------------------------------------------------------------------+
+//| Diagnostic logging: symbol validation details                    |
+//+------------------------------------------------------------------+
+void PrintSymbolDiagnostics()
+  {
+   string fullSymbol = GetFullSymbolName();
+
+   Print("=== Symbol Validation ===");
+   Print("Chart symbol:      ", Symbol());
+   Print("Configured symbol: ", SymbolName, SymbolSuffix);
+   Print("Resolved symbol:   ", fullSymbol);
+   Print("Environment:       ", (MQLInfoInteger(MQL_TESTER) == 1 ? "Strategy Tester" : "Live Terminal"));
+   Print("Trade permission:  ", g_SymbolTradeMode, " (0=Closed, 1=Full, 2=Long Only, 3=Short Only)");
+   Print("Point:             ", DoubleToString(g_SymbolPoint, 8));
+   Print("Digits:            ", g_SymbolDigits);
+   Print("Tick size:         ", DoubleToString(g_SymbolTickSize, 8));
+   Print("Tick value:        ", DoubleToString(g_SymbolTickValue, 8));
+   Print("Historical M15 bars:", iBars(fullSymbol, PERIOD_M15));
+   Print("Historical M1 bars: ", iBars(fullSymbol, PERIOD_M1));
+  }
+
 string GetFullSymbolName()
   {
    return SymbolPrefix + SymbolName + SymbolSuffix;
@@ -320,17 +341,49 @@ int OnInit()
       return(INIT_FAILED);
      }
 
-   // Initialize symbol info
+   // Initialize symbol info (availability + contract specifications)
    if(!InitializeSymbolInfo())
      {
       return(INIT_FAILED);
      }
 
-   // Validate symbol trading permissions
-   if(!IsSymbolTradeAllowed(OP_BUY) && !IsSymbolTradeAllowed(OP_SELL))
+   // Diagnostic logging: symbol resolution, environment, permissions, specifications
+   PrintSymbolDiagnostics();
+
+   // Validate required historical data (fatal in all environments)
+   int barsM15 = iBars(GetFullSymbolName(), PERIOD_M15);
+   int barsM1  = iBars(GetFullSymbolName(), PERIOD_M1);
+   Print("Historical data: M15 bars=", barsM15, ", M1 bars=", barsM1);
+   if(barsM15 <= 0)
      {
-      Print("ERROR: Symbol '", GetFullSymbolName(), "' is not available for trading (trade mode: ", g_SymbolTradeMode, ").");
+      Print("ERROR: No historical M15 data available for symbol '", GetFullSymbolName(), "'.");
+      Print("       Strategy Tester initialization requires M15 history for the configured symbol.");
       return(INIT_FAILED);
+     }
+
+   // Symbol availability vs execution permission:
+   // - Symbol availability and specifications must be valid in every environment.
+   // - MODE_TRADEALLOWED reflects LIVE trading permission and must not block
+   //   Strategy Tester initialization; backtesting does not depend on live permissions.
+   bool isTester     = (MQLInfoInteger(MQL_TESTER) == 1);
+   bool tradeAllowed = IsSymbolTradeAllowed(OP_BUY) || IsSymbolTradeAllowed(OP_SELL);
+
+   if(!tradeAllowed)
+     {
+      if(isTester)
+        {
+         Print("NOTE: Symbol '", GetFullSymbolName(), "' trade mode: ", g_SymbolTradeMode,
+               " (0=Closed, 1=Full, 2=Long Only, 3=Short Only).");
+         Print("      Strategy Tester detected: live trading permissions do not apply to backtesting.");
+         Print("      Initialization continues; per-order permission checks remain for live trading.");
+        }
+      else
+        {
+         Print("ERROR: Symbol '", GetFullSymbolName(), "' is not available for trading (trade mode: ",
+               g_SymbolTradeMode, ").");
+         Print("       Live trading requires trade permission for at least one direction.");
+         return(INIT_FAILED);
+        }
      }
 
    // Restore persistent state
