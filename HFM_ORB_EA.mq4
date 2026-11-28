@@ -361,6 +361,16 @@ int OnInit()
       return(INIT_FAILED);
      }
 
+   // Guard: chart symbol must match configured/resolved symbol.
+   // Prevents the EA from initializing on one symbol while configured for another.
+   if(Symbol() != GetFullSymbolName())
+     {
+      Print("ERROR: Chart symbol '", Symbol(), "' does not match configured symbol '", GetFullSymbolName(), "'.");
+      Print("       Set SymbolName/SymbolPrefix/SymbolSuffix to match the chart's symbol exactly,");
+      Print("       or attach the EA to the correct M15 chart.");
+      return(INIT_FAILED);
+     }
+
    // Symbol availability vs execution permission:
    // - Symbol availability and specifications must be valid in every environment.
    // - MODE_TRADEALLOWED reflects LIVE trading permission and must not block
