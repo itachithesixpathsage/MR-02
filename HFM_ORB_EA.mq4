@@ -688,8 +688,8 @@ void ExecuteTrade(int type, double entryPrice, double slPrice, double refPrice, 
    else
       tpPrice = NormalizePrice(entryPrice - (slDistance * TP_R_Multiple));
 
-   // Validate stop loss distance
-   if(slDistance <= 0 || slDistance < point)
+   // Validate stop loss distance (zero/invalid rejected; broker minimum enforced by stopsLevel below)
+   if(slDistance <= 0)
      {
       Print("ERROR: Invalid stop loss distance: ", DoubleToString(slDistance, digits));
       return;
@@ -749,8 +749,12 @@ void ExecuteTrade(int type, double entryPrice, double slPrice, double refPrice, 
       return;
    }
 
-   // Check trading permissions
-   if(!IsSymbolTradeAllowed(type))
+   // Check trading permissions.
+   // In the Strategy Tester, MODE_TRADEALLOWED reflects live-trade permission (often 0/Closed)
+   // and must not block simulated order execution — backtests exist to evaluate strategy logic.
+   // In live trading the permission check remains fully enforced.
+   bool isTester = (MQLInfoInteger(MQL_TESTER) == 1);
+   if(!isTester && !IsSymbolTradeAllowed(type))
      {
       Print("ERROR: Trading not allowed for this direction. Trade mode: ", g_SymbolTradeMode);
       return;

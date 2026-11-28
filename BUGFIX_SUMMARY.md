@@ -112,10 +112,18 @@ Historical M15 bars: <iBars(symbol, PERIOD_M15)>
 Historical M1 bars:  <iBars(symbol, PERIOD_M1)>
 ```
 
-### `HFM_ORB_EA.mq4` — `ExecuteTrade()` (unchanged)
-Per-order trading-permission check (`IsSymbolTradeAllowed(type)`) remains immediately before
-`OrderSend()`, so live trading permission checks stay intact and invalid directions are still
-rejected at execution time in live trading.
+### `HFM_ORB_EA.mq4` — `ExecuteTrade()` (modified)
+- **Trade-permission check bypassed in Strategy Tester:** `IsSymbolTradeAllowed(type)` is now
+  skipped when `MQLInfoInteger(MQL_TESTER) == 1`, so a symbol whose `MODE_TRADEALLOWED` is
+  `0` (Closed) no longer rejects every simulated order. Backtests exist to evaluate strategy
+  logic; the symbol's live-trade permission should not block that. The check remains fully
+  enforced in live trading (`!isTester && !IsSymbolTradeAllowed(type)`), consistent with the
+  `OnInit()` environment-aware split.
+- **Stop-loss distance edge case fixed:** removed the overly-strict `slDistance < point`
+  sub-check that rejected a valid 1-point SL due to floating-point representation (the
+  2025.12.18 occurrence where SL ended up 1 point from entry). Only `slDistance <= 0` is
+  now rejected here; the broker-enforced `stopsLevel` check below still catches anything
+  below the real minimum distance.
 
 ### Files modified
 | File | Function | Change |
