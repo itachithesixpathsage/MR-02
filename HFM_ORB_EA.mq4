@@ -14,7 +14,7 @@
 //+------------------------------------------------------------------+
 input group "=== Trading Symbol & Timeframe ==="
 input string   SymbolName      = "EURUSD";          // Trading symbol (e.g., EURUSD, EURUSD.pro, EURUSDm)
-input string   SymbolSuffix    = "";                // Broker symbol suffix (e.g., ".pro", "m", ".ecn")
+input string   SymbolSuffix    = "b";                // Broker symbol suffix (e.g., ".pro", "m", ".ecn")
 input string   SymbolPrefix    = "";                // Broker symbol prefix (rare, e.g., "HFM_")
 input ENUM_TIMEFRAMES ChartTimeframe = PERIOD_M15; // Chart timeframe (must be M15)
 
