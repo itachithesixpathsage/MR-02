@@ -111,6 +111,9 @@ int            g_Stats_RR_Count      = 0;
 int            g_Stats_CurrentConsecutiveWins = 0;
 int            g_Stats_CurrentConsecutiveLosses = 0;
 
+// History-order tracking for statistics updates (prevents double-counting on restart)
+int            g_LastHistoryCount = 0;
+
 // Trading cost tracking
 double         g_Stats_TotalSpreadCost = 0.0;
 double         g_Stats_TotalCommission = 0.0;
@@ -433,10 +436,65 @@ void OnDeinit(const int reason)
   }
 
 //+------------------------------------------------------------------+
+//| Update trade statistics from closed history orders               |
+//| Iterates newly-closed history orders for this EA's magic number  |
+//| and symbol, updating win/loss, gross/net P&L, and drawdown.      |
+//| Called on every tick; g_LastHistoryCount prevents double-count.  |
+//+------------------------------------------------------------------+
+void UpdateTradeStatistics()
+  {
+   int historyCount = OrdersHistoryTotal();
+   if(historyCount <= g_LastHistoryCount)
+      return;
+
+   for(int i = g_LastHistoryCount; i < historyCount; i++)
+     {
+      if(!OrderSelect(i, SELECT_BY_POS, MODE_HISTORY))
+         continue;
+
+      // Only count this EA's closed market trades
+      if(OrderMagicNumber() != MagicNumber)
+         continue;
+      if(OrderSymbol() != GetFullSymbolName())
+         continue;
+      if(OrderType() != OP_BUY && OrderType() != OP_SELL)
+         continue;
+
+      double profit = OrderProfit();
+
+      if(profit > 0)
+        {
+         g_Stats_WinningTrades++;
+         g_Stats_GrossProfit += profit;
+        }
+      else if(profit < 0)
+        {
+         g_Stats_LosingTrades++;
+         g_Stats_GrossLoss += profit; // negative value accumulates as gross loss
+        }
+
+      g_Stats_NetProfit += profit;
+
+      // Track peak equity and drawdown from current account equity
+      double equity = AccountEquity();
+      if(equity > g_Stats_PeakEquity)
+         g_Stats_PeakEquity = equity;
+      double drawdown = g_Stats_PeakEquity - equity;
+      if(drawdown > g_Stats_MaxDrawdown)
+         g_Stats_MaxDrawdown = drawdown;
+     }
+
+   g_LastHistoryCount = historyCount;
+  }
+
+//+------------------------------------------------------------------+
 //| Expert Advisor tick function                                     |
 //+------------------------------------------------------------------+
 void OnTick()
   {
+   // Update trade statistics from closed history orders (every tick)
+   UpdateTradeStatistics();
+
    // Verify we are on M15
    ENUM_TIMEFRAMES tf = Period();
    if(tf != PERIOD_M15) return;
@@ -979,6 +1037,7 @@ void SavePersistentState()
    GlobalVariableSet(prefix + "LastTradeDate", g_CurrentNYDate);
    GlobalVariableSet(prefix + "EA_State", IntegerToString(g_EA_State));
    GlobalVariableSet(prefix + "LastBar", TimeToString(g_LastProcessedBar));
+   GlobalVariableSet(prefix + "LastHistoryCount", IntegerToString(g_LastHistoryCount));
    
    // Save statistics
    GlobalVariableSet(prefix + "Stats_TotalTrades", IntegerToString(g_Stats_TotalTrades));
@@ -1025,6 +1084,9 @@ void RestorePersistentState()
 
    val = GlobalVariableGet(prefix + "LastBar");
    g_LastProcessedBar = (val != "" ? StringToTime(val) : 0);
+
+   val = GlobalVariableGet(prefix + "LastHistoryCount");
+   g_LastHistoryCount = (val != "" ? StringToInteger(val) : 0);
 
    // Restore statistics
    val = GlobalVariableGet(prefix + "Stats_TotalTrades");
@@ -1087,7 +1149,7 @@ string TimeframeToString(ENUM_TIMEFRAMES tf)
 //+------------------------------------------------------------------+
 double OnTester()
   {
-   // Return gross profit for optimization
+   // Return net profit for optimization
    // Can be customized for different optimization criteria
    return g_Stats_NetProfit;
   }
