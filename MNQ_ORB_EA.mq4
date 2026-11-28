@@ -168,6 +168,14 @@ int OnInit()
       return(INIT_FAILED);
      }
 
+   // Guard: chart symbol must match configured symbol
+   if(Symbol() != SymbolName)
+     {
+      Print("ERROR: Chart symbol '", Symbol(), "' does not match configured SymbolName '", SymbolName, "'.");
+      Print("       Set SymbolName to the chart's symbol exactly, or attach the EA to the correct M15 chart.");
+      return(INIT_FAILED);
+     }
+
    // Restore persistent state
    RestorePersistentState();
 
