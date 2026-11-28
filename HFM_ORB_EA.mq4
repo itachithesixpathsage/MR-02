@@ -341,6 +341,16 @@ int OnInit()
       return(INIT_FAILED);
      }
 
+   // Guard: chart symbol must match configured/resolved symbol.
+   // Prevents the EA from initializing on one symbol while configured for another.
+   if(Symbol() != GetFullSymbolName())
+     {
+      Print("ERROR: Chart symbol '", Symbol(), "' does not match configured symbol '", GetFullSymbolName(), "'.");
+      Print("       Set SymbolName/SymbolPrefix/SymbolSuffix to match the chart's symbol exactly,");
+      Print("       or attach the EA to the correct M15 chart.");
+      return(INIT_FAILED);
+     }
+
    // Initialize symbol info (availability + contract specifications)
    if(!InitializeSymbolInfo())
      {
@@ -358,16 +368,6 @@ int OnInit()
      {
       Print("ERROR: No historical M15 data available for symbol '", GetFullSymbolName(), "'.");
       Print("       Strategy Tester initialization requires M15 history for the configured symbol.");
-      return(INIT_FAILED);
-     }
-
-   // Guard: chart symbol must match configured/resolved symbol.
-   // Prevents the EA from initializing on one symbol while configured for another.
-   if(Symbol() != GetFullSymbolName())
-     {
-      Print("ERROR: Chart symbol '", Symbol(), "' does not match configured symbol '", GetFullSymbolName(), "'.");
-      Print("       Set SymbolName/SymbolPrefix/SymbolSuffix to match the chart's symbol exactly,");
-      Print("       or attach the EA to the correct M15 chart.");
       return(INIT_FAILED);
      }
 
