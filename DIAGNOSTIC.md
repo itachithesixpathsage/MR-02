@@ -4,6 +4,12 @@
 
 Diagnostic mode allows you to test individual strategy components without executing live orders. This is essential for validating the EA's logic before deploying it on a live or demo account.
 
+**Applies to both EAs:**
+- `MNQ_ORB_EA` (MNQ Futures)
+- `HFM_ORB_EA` (HFM Forex)
+
+---
+
 ## Enabling Diagnostic Mode
 
 In the EA inputs, set:
@@ -11,7 +17,9 @@ In the EA inputs, set:
 - `DisableExecution = true` — Prevents actual order submission (recommended for testing)
 - `VerboseLogging = true` — Maximum detail in logs
 
-## Diagnostic Tests
+---
+
+## Diagnostic Tests (Common to Both EAs)
 
 ### 1. Time Conversion Test
 
@@ -23,8 +31,9 @@ In the EA inputs, set:
 - Session boundary times (9:15 AM and 9:30 AM NY)
 
 **Expected behavior**:
-- NY time should be 4-5 hours behind broker time (assuming UTC broker)
-- DST should be detected correctly based on date
+- **MNQ_ORB_EA**: NY time = Broker time - 4h (EDT) or -5h (EST) — assumes broker = UTC
+- **HFM_ORB_EA**: NY time = Broker time - BrokerUTCOffsetHours - 4h/5h — configurable offset
+- DST should be detected correctly based on date (US rules: 2nd Sun Mar → 1st Sun Nov)
 - Opening range window identified as 9:15–9:30 AM NY
 
 **Sample log output**:
@@ -88,9 +97,15 @@ WICK PENETRATION DETECTED: High pierced OR High but close did not. No signal.
 - Lot size respects broker min/max and step constraints
 - Invalid/zero-risk scenarios rejected
 
-**Sample log output**:
+**Sample log output (MNQ)**:
 ```
 EXECUTING BUY 0.10 lots at 18255.25 SL: 18240.00 TP: 18262.88
+```
+
+**Sample log output (HFM)**:
+```
+EXECUTING BUY 0.50 lots at 1.08550 SL: 1.08350 TP: 1.08650
+  Spread: 15 points (0.00015) | Commission: 3.50
 ```
 
 ### 6. Daily Trade Limit Test
@@ -112,22 +127,107 @@ EXECUTING BUY 0.10 lots at 18255.25 SL: 18240.00 TP: 18262.88
 - Lot size within broker min/max
 - Spread filter active
 - Execution errors logged with reasons
+- **HFM_ORB_EA additionally**:
+  - Margin validation (95% free margin buffer)
+  - Trade permission check (`MODE_TRADEALLOWED`)
+  - Freeze level warning
+
+---
+
+## HFM_ORB_EA Additional Diagnostic Tests
+
+### 8. Symbol Specification Test
+
+**Purpose**: Verify dynamic symbol spec retrieval matches broker reality.
+
+**What to check in Experts log on initialization**:
+```
+=== Symbol Specifications ===
+Symbol: EURUSD.pro
+Digits: 5
+Point: 0.00001
+Tick Size: 0.00001
+Tick Value: 1.00000
+Contract Size: 100000.00
+Min Lot: 0.01
+Max Lot: 100.00
+Lot Step: 0.01
+Stop Level: 0 points
+Freeze Level: 0 points
+Trade Mode: Full
+```
+
+**Verify against your HFM account specifications**.
+
+### 9. Pip/Point Conversion Test
+
+**Purpose**: Verify correct handling of 5-digit (Forex), 3-digit (JPY), 2-digit (Metals) pricing.
+
+**What to check**:
+- `MaxSpread` filter works in pips (default) or points
+- Position sizing calculates correct lot size for risk%
+- SL/TP distances normalized to symbol digits
+
+**Test with different symbols**:
+| Symbol | Digits | 1 Pip = | Test MaxSpread=30 |
+|--------|--------|---------|-------------------|
+| EURUSD | 5 | 10 pts | 300 pts allowed |
+| USDJPY | 3 | 10 pts | 300 pts allowed |
+| XAUUSD | 2 | 1 pt | 30 pts allowed |
+
+### 10. Broker Time Offset Test
+
+**Purpose**: Verify `BrokerUTCOffsetHours` correctly converts to NY time.
+
+**Test procedure**:
+1. Set `BrokerUTCOffsetHours = 2` (HFM winter) or `3` (HFM summer)
+2. Check log: `New M15 candle closed at: [broker time] | NY Time: [converted time]`
+3. Verify NY Time shows 9:15 for the opening range candle
+
+**Expected conversions (HFM)**:
+| Broker Time (UTC+2) | NY Time (EST) | In Range? |
+|---------------------|---------------|-----------|
+| 14:15 | 09:15 | ✅ YES |
+| 14:30 | 09:30 | ❌ NO (exclusive) |
+
+### 11. Trading Cost Tracking Test
+
+**Purpose**: Verify spread, commission, slippage, swap costs accumulate correctly.
+
+**What to check**:
+- Each execution logs: `Spread: X pts | Commission: Y`
+- Global variables persist costs across restarts:
+  - `HFM_ORB_Stats_TotalSpreadCost`
+  - `HFM_ORB_Stats_TotalCommission`
+  - `HFM_ORB_Stats_TotalSlippageCost`
+  - `HFM_ORB_Stats_TotalSwapCost`
+
+---
 
 ## Viewing Diagnostic Logs
 
 1. Open MetaTrader 4
 2. Open the **Experts** tab in the Terminal window (Ctrl+T)
 3. Look for messages prefixed with:
-   - `=== MNQ ORB EA ===` — General EA events
-   - `=== DIAGNOSTIC:` — Diagnostic mode output
-   - `EXECUTING` — Trade execution attempts
-   - `ERROR:` — Validation failures
-   - `WICK PENETRATION` — Rejected wick-only signals
+
+| Prefix | Source |
+|--------|--------|
+| `=== MNQ ORB EA ===` / `=== HFM ORB EA ===` | General EA events |
+| `=== DIAGNOSTIC:` | Diagnostic mode output |
+| `=== Symbol Specifications ===` | HFM symbol init |
+| `=== Opening Range Established ===` | OR established |
+| `EXECUTING` | Trade execution attempts |
+| `ORDER EXECUTED` / `ORDER FAILED` | Execution results |
+| `ERROR:` | Validation failures |
+| `WARNING:` | Freeze level, margin warnings |
+| `WICK PENETRATION` | Rejected wick-only signals |
+| `=== New NY Trading Day: ===` | Daily reset |
+
+---
 
 ## Testing Checklist
 
-Before going live, verify:
-
+### Before Going Live (Both EAs)
 - [ ] Time conversion produces correct NY hours
 - [ ] DST transitions detected (test across March/November)
 - [ ] Opening range established at 9:15–9:30 AM NY
@@ -141,17 +241,70 @@ Before going live, verify:
 - [ ] TP = Entry ± 0.5R
 - [ ] Lot size respects broker constraints
 - [ ] State persists across EA restart
-- [ ] DisableExecution prevents all order submissions
+- [ ] `DisableExecution = true` prevents all order submissions
+
+### HFM_ORB_EA Additional Checks
+- [ ] Symbol specs match HFM account (digits, tick value, contract size, min/max lot)
+- [ ] `BrokerUTCOffsetHours` correct for test period (2 winter / 3 summer)
+- [ ] `SymbolSuffix` matches Market Watch symbol exactly
+- [ ] `MaxSpread` appropriate for account type (pips by default)
+- [ ] `IncludeCommission` + `CommissionPerLot` set for Pro/Zero accounts
+- [ ] Margin validation doesn't reject valid trades
+- [ ] Trade permission check passes for both directions
+- [ ] Cost tracking accumulates in global variables
+- [ ] Gross/Net P&L separation visible in logs
+
+---
 
 ## Sample Diagnostic Session
 
 ```
-1. Attach EA to M15 MNQ chart
-2. Set DiagnosticMode = true, DisableExecution = true
-3. Wait for market open (9:15 AM NY)
-4. Observe "Opening Range Established" in Experts log
-5. Watch for breakout signals on subsequent candles
-6. Verify signals logged with correct conditions met/rejected
-7. Confirm no orders actually sent (DisableExecution = true)
-8. Review all diagnostic messages for correctness
-9. Once satisfied, set DisableExecution = false for live trading
+1. Attach EA to M15 chart (MNQ or Forex symbol)
+2. Set DiagnosticMode = true, DisableExecution = true, VerboseLogging = true
+3. For HFM_ORB_EA: Verify "Symbol Specifications" log on init
+4. Wait for market open (9:15 AM NY)
+5. Observe "Opening Range Established" in Experts log
+6. Watch for breakout signals on subsequent candles
+7. Verify signals logged with correct conditions met/rejected
+8. Confirm no orders actually sent (DisableExecution = true)
+9. Review all diagnostic messages for correctness
+10. For HFM: Check pip/point conversion, margin check, cost tracking
+11. Once satisfied, set DisableExecution = false for live trading
+```
+
+---
+
+## Global Variable Inspection (Debugging Persistence)
+
+To manually verify persisted state:
+
+1. Open MetaEditor → Tools → **Global Variables** (or press `F3`)
+2. Filter by prefix:
+   - **MNQ_ORB_EA**: `MNQ_ORB_*`
+   - **HFM_ORB_EA**: `HFM_ORB_*`
+
+**Key variables to verify**:
+| Variable | Expected |
+|----------|----------|
+| `*_OR_Established` | "1" or "0" |
+| `*_OR_High` / `*_OR_Low` | Price values |
+| `*_TradesToday` | 0 or 1 |
+| `*_LastTradeDate` | Current NY date (YYYY.MM.DD) |
+| `*_EA_State` | 0=Waiting, 1=Range, 2=Breakout, 3=Executed |
+| `*_Stats_NetProfit` | Net P&L (HFM: after costs) |
+| `*_Stats_TotalSpreadCost` | Accumulated spread (HFM only) |
+| `*_Stats_TotalCommission` | Accumulated commission (HFM only) |
+
+---
+
+## Common Diagnostic Issues & Solutions
+
+| Issue | Cause | Solution |
+|-------|-------|----------|
+| "Symbol not found" | Wrong SymbolName/Suffix | Match Market Watch exactly |
+| OR never establishes | Wrong BrokerUTCOffsetHours | Set 2 (winter) or 3 (summer) for HFM |
+| "Stop loss too close" | StopLevel > SL distance | Check `MODE_STOPLEVEL` in symbol specs |
+| "Spread too high" | MaxSpread in wrong units | Set `UsePipSpreadFilter=true` for pips |
+| "Insufficient margin" | Leverage too low / lot too large | Reduce FixedLot or RiskPercent |
+| No trades in backtest | Spread setting too low | Increase Strategy Tester spread |
+| 1-hour offset in backtest | Broker DST ≠ NY DST | Adjust BrokerUTCOffsetHours per period |
